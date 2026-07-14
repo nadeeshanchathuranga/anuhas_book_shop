@@ -19,6 +19,7 @@ class TransactionHistoryController extends Controller
 {
     $allhistoryTransactions = Sale::with(['saleItems','saleItems.product','saleItems.customProduct','saleItems.printout','customer','user','cheque'])
         ->orderBy('id', 'desc')
+        ->limit(500)
         ->get();
 
     $companyInfo = CompanyInfo::all();
