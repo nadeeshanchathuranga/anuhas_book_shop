@@ -40,8 +40,15 @@ class PosController extends Controller
             $category->hierarchy_string = $category->name; // Corrected assignment
             return $category;
         });
-        $sales = Sale::with('customer','employee')->get();
-        $saleItems  = SaleItem::with('product')->orderBy('created_at', 'desc')->get();
+        $sales = Sale::with('customer:id,name', 'employee:id,name')
+            ->select('id', 'order_id', 'customer_id', 'employee_id', 'sale_date', 'created_at')
+            ->orderBy('created_at', 'desc')
+            ->limit(500)
+            ->get();
+        $saleItems = SaleItem::with('product:id,name,image')
+            ->whereIn('sale_id', $sales->pluck('id'))
+            ->orderBy('created_at', 'desc')
+            ->get();
 
 
         $returnReasons = ReturnReason::orderBy('created_at', 'desc')->get();
