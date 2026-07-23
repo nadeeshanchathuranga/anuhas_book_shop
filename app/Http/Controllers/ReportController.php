@@ -26,8 +26,8 @@ class ReportController extends Controller
         $startDateRaw = $request->input('start_date');
         $endDateRaw   = $request->input('end_date');
 
-        $from = $startDateRaw ? Carbon::parse($startDateRaw)->startOfDay() : null;
-        $to   = $endDateRaw   ? Carbon::parse($endDateRaw)->endOfDay()     : null;
+        $from = $startDateRaw ? Carbon::parse($startDateRaw)->startOfDay() : Carbon::now()->startOfMonth();
+        $to   = $endDateRaw   ? Carbon::parse($endDateRaw)->endOfDay()     : Carbon::now()->endOfDay();
 
         // Reusable created_at window
         $applyCreatedWindow = function ($q) use ($from, $to) {
@@ -225,14 +225,8 @@ class ReportController extends Controller
         // -------- Stock Transactions Return --------
         $stockTransactionsReturn = StockTransaction::with('product')
             ->where('transaction_type', 'Returned')
+            ->whereBetween('transaction_date', [$from, $to])
             ->get();
-
-        if ($startDateRaw && $endDateRaw) {
-            $stockTransactionsReturn = StockTransaction::with('product')
-                ->where('transaction_type', 'Returned')
-                ->whereBetween('transaction_date', [$startDateRaw, $endDateRaw])
-                ->get();
-        }
 
         return Inertia::render('Reports/Index', [
             'products'                  => $products,
