@@ -211,10 +211,16 @@ const handlePrintReceipt = () => {
           }
         }
 
+        const discountNote = hasLineDiscount
+          ? `<div style="font-size:9px;">Disc: -${((unitPrice * qty) - finalLineTotal).toFixed(2)}${
+              Number(product.discount) > 0 ? ` (${Number(product.discount)}%)` : ""
+            }</div>`
+          : "";
+
         return `
           <tr>
             <td>
-              ${product.name}${product.include_custom ? ' %' : ''}
+              ${product.name}${product.include_custom ? ' %' : ''}${discountNote}
             </td>
             <td style="text-align:right;">${unitPrice.toFixed(2)}</td>
             <td style="text-align:center;">${qty}</td>
@@ -329,6 +335,11 @@ body {
           : ""
       }
       ${
+        totalDiscountFromParent > 0
+          ? `<div class="totals-row"><span>Total Discount</span><span>-${totalDiscountFromParent.toFixed(2)}</span></div>`
+          : ""
+      }
+      ${
         customEligibleSubtotal
           ? `<div class="totals-row"><span>Custom Sub Total</span><span>${customEligibleSubtotal.toFixed(2)}</span></div>`
           : ""
@@ -336,7 +347,7 @@ body {
       ${
         customDiscountValue
           ? `<div class="totals-row">
-               <span>Custom Discount</span>
+               <span>(incl. Custom Discount)</span>
                <span>${customDiscountValue.toFixed(2)} (${
                  props.custom_discount_type === "percent"
                    ? `${rawCustomValue.toFixed(0)}%`
