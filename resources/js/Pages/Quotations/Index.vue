@@ -67,6 +67,18 @@
                                     <i class="ri-subtract-line"></i>
                                 </p>
                             </div>
+                            <!-- Per-item discount: fixed amount (per unit) or percentage -->
+                            <div v-if="!appliedCoupon" class="flex items-center gap-1">
+                                <input type="number" min="0" step="0.01" v-model.number="item.manual_discount"
+                                    placeholder="Disc."
+                                    class="border-2 border-black h-8 w-20 text-black rounded text-center" />
+                                <select :value="item.manual_discount_type || 'fixed'"
+                                    @change="item.manual_discount_type = $event.target.value"
+                                    class="border-2 border-black h-8 py-0 pl-2 pr-7 text-black rounded">
+                                    <option value="fixed">Rs</option>
+                                    <option value="percent">%</option>
+                                </select>
+                            </div>
                             <div class="flex items-center justify-center">
                                 <div>
                                     <p @click="applyDiscount(item.id)" v-if="
@@ -198,7 +210,12 @@
                   </thead>
                   <tbody>
                     <tr v-for="(item) in products" :key="item.id" class="hover:bg-gray-50">
-                      <td class="border border-gray-400 px-4 py-2 text-gray-800 text-sm">{{ item.name }}</td>
+                      <td class="border border-gray-400 px-4 py-2 text-gray-800 text-sm">
+                        {{ item.name }}
+                        <span v-if="unitDiscount(item) > 0" class="block text-xs text-gray-500">
+                          Discount: -{{ (unitDiscount(item) * item.quantity).toFixed(2) }}
+                        </span>
+                      </td>
                       <td class="border border-gray-400 px-4 py-2 text-gray-800 text-center text-sm">{{ item.quantity }}</td>
                       <td class="border border-gray-400 px-4 py-2 text-gray-800 text-right text-sm">{{ item.selling_price }}</td>
                       <td class="border border-gray-400 px-4 py-2 text-gray-800 text-right text-sm font-semibold">
@@ -464,16 +481,26 @@ const subtotal = computed(() => {
         .toFixed(2); 
 });
 
+// Discount per unit: manual (fixed Rs / %) takes precedence over the product's preset % discount.
+// Computed from the percentage, since a product's stored discounted_price can be empty.
+const unitDiscount = (item) => {
+    const price = parseFloat(item.selling_price) || 0;
+    const manual = parseFloat(item.manual_discount) || 0;
+    if (manual > 0 && !appliedCoupon.value) {
+        const perUnit = item.manual_discount_type === "percent" ? (price * manual) / 100 : manual;
+        return Math.min(perUnit, price);
+    }
+    if (item.apply_discount == true && parseFloat(item.discount) > 0) {
+        return (price * parseFloat(item.discount)) / 100;
+    }
+    return 0;
+};
+
 const totalDiscount = computed(() => {
-    const productDiscount = products.value.reduce((total, item) => {
-        if (item.discount && item.discount > 0 && item.apply_discount == true) {
-            const discountAmount =
-                (parseFloat(item.selling_price) - parseFloat(item.discounted_price)) *
-                item.quantity;
-            return total + discountAmount;
-        }
-        return total; // If no discount, return total as-is
-    }, 0);
+    const productDiscount = products.value.reduce(
+        (total, item) => total + unitDiscount(item) * (parseFloat(item.quantity) || 0),
+        0
+    );
 
     const couponDiscount = appliedCoupon.value
         ? Number(appliedCoupon.value.discount)
@@ -543,6 +570,7 @@ const submitCoupon = async () => {
             appliedCoupon.value = fetchedCoupon;
             products.value.forEach((product) => {
                 product.apply_discount = false;
+                product.manual_discount = 0;
             });
         } else {
             isAlertModalOpen.value = true;
@@ -701,6 +729,11 @@ const addCustomProduct = () => {
   };
   isCustomProductModalOpen.value = false;
 };
+
+// Apply the extra discount as soon as it is typed, not only after "Add Quotation"
+watch(() => form.add_discount, (value) => {
+  add_discount.value = value;
+});
 
 const addQuotation = () => {
   validUntilDate.value = form.valid_date;
@@ -876,7 +909,9 @@ const downloadPdf = async () => {
       currentY = 20;
     }
     
-    const itemName = item.name || 'Unnamed Product';
+    const itemDiscount = unitDiscount(item) * (parseFloat(item.quantity) || 0);
+    const itemName = (item.name || 'Unnamed Product') +
+      (itemDiscount > 0 ? ` (Disc: -${itemDiscount.toFixed(2)})` : '');
     const quantity = item.quantity?.toString() || '0';
     const price = parseFloat(item.selling_price)?.toFixed(2) || '0.00';
     const subtotal = (parseFloat(item.selling_price) * item.quantity).toFixed(2);

@@ -116,7 +116,20 @@
                   placeholder="Enter unit price"
                   class="w-full px-4 py-4 text-black placeholder-black bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                
+
+                </span>
+              </div>
+              <div class="flex flex-col w-1/2  pt-4 pb-4">
+                <p class="text-xl text-black">Discount (%)</p>
+                <span>
+                  <input
+                  v-model="product_discount"
+                  type="Number"
+                  min="0"
+                  max="100"
+                  placeholder="0"
+                  class="w-full px-4 py-4 text-black placeholder-black bg-white rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
                 </span>
               </div>
             </div>
@@ -138,6 +151,9 @@
               <div class="flex flex-col justify-start w-4/6">
                 <p class="text-3xl text-black">
                   {{ product.name }}
+                </p>
+                <p v-if="product.apply_discount" class="text-sm text-gray-600">
+                  {{ product.discount }}% off — {{ product.selling_price.toFixed(2) }} → {{ product.discounted_price.toFixed(2) }}
                 </p>
                 <div class="flex items-end justify-between w-full">
                   <div class="flex space-x-4">
@@ -177,6 +193,11 @@
                 <p class="text-xl">{{ subtotal }} LKR</p>
               </div>
             
+              <div v-if="parseFloat(totalDiscount) > 0" class="flex items-center justify-between w-full px-16">
+                <p class="text-xl">Item Discounts</p>
+                <p class="text-xl">- {{ totalDiscount }} LKR</p>
+              </div>
+
               <div class="flex items-center justify-between w-full px-16 pt-4 pb-4 border-b border-black">
                 <p class="text-xl text-black">Custom Discount</p>
                 <span>
@@ -292,7 +313,17 @@ const product_name = ref('');
 const custom_discount = ref(0);
 const product_quantity = ref(1);
 const product_unit_price = ref(0);
+const product_discount = ref(0);
 
+// Per-item discount (percent) helpers
+const withDiscount = (item) => {
+  const price = parseFloat(item.selling_price ?? item.unitPrice) || 0;
+  const percent = item.apply_discount ? parseFloat(item.discount) || 0 : 0;
+  item.discounted_price = parseFloat((price * (1 - percent / 100)).toFixed(2));
+  return item;
+};
+
+const lineTotal = (item) => item.quantity * item.discounted_price;
 
 const handleModalOpenUpdate = (newValue) => {
   isSuccessModalOpen.value = newValue;
@@ -303,17 +334,21 @@ const handleModalOpenUpdate = (newValue) => {
 
 const addProduct = () => {
   if (product_name.value && product_quantity.value > 0 && product_unit_price.value > 0) {
-    products.value.push({
+    const discount = Math.min(100, Math.max(0, parseFloat(product_discount.value) || 0));
+    products.value.push(withDiscount({
       name: product_name.value,
       quantity: parseFloat(product_quantity.value),
       unitPrice: parseFloat(product_unit_price.value),
-      total: parseFloat(product_quantity.value) * parseFloat(product_unit_price.value)
-    });
+      selling_price: parseFloat(product_unit_price.value),
+      discount,
+      apply_discount: discount > 0,
+    }));
 
     // Reset input fields after adding the product
     product_name.value = '';
     product_quantity.value = 1;
     product_unit_price.value = 0;
+    product_discount.value = 0;
   } else {
     alert("Please enter valid product details.");
   }
@@ -425,14 +460,15 @@ const totalDiscount = computed(() => {
     return total; // If no discount, return total as-is
   }, 0); // Ensures two decimal places
 
- 
+
   return (productDiscount).toFixed(2);
 });
 
 const total = computed(() => {
   const subtotalValue = parseFloat(subtotal.value);
+  const itemDiscountValue = parseFloat(totalDiscount.value) || 0;
   const discountValue = parseFloat(custom_discount.value) || 0;
-  return (subtotalValue - discountValue).toFixed(2);
+  return (subtotalValue - itemDiscountValue - discountValue).toFixed(2);
 });
 
 const balance = computed(() => {
@@ -649,6 +685,8 @@ const openPrintSlip = () => {
                           <th>Description</th>
                           <th style="text-align: center;">Qty</th>
                           <th style="text-align: right;">Price</th>
+                          <th style="text-align: right;">Disc.</th>
+                          <th style="text-align: right;">Amount</th>
                       </tr>
                   </thead>
                   <tbody>
@@ -659,6 +697,8 @@ const openPrintSlip = () => {
                                   <td>${product.name}</td>
                                   <td style="text-align: center;">${product.quantity}</td>
                                   <td>${product.unitPrice}</td>
+                                  <td>${product.apply_discount ? product.discount + '%' : '-'}</td>
+                                  <td>${lineTotal(product).toFixed(2)}</td>
                               </tr>`
                           )
                           .join("")}
@@ -671,6 +711,11 @@ const openPrintSlip = () => {
                   <span>Sub Total</span>
                   <span>${subtotal.value} LKR</span>
               </div>
+              ${parseFloat(totalDiscount.value) > 0 ? `
+              <div>
+                  <span>Item Discounts</span>
+                  <span>- ${totalDiscount.value} LKR</span>
+              </div>` : ''}
               <div>
                   <span>Custom Discount</span>
                   <span>${custom_discount.value} LKR</span>

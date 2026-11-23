@@ -224,6 +224,27 @@
                           </button>
                         </div>
 
+                        <!-- Per-item discount: fixed amount (per unit) or percentage -->
+                        <div v-if="!appliedCoupon && !isReturnBill" class="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            v-model.number="item.manual_discount"
+                            placeholder="Disc."
+                            class="border-2 border-black h-10 w-24 text-gray-900 rounded text-center text-lg"
+                            :aria-label="`Discount for ${item.name}`"
+                          />
+                          <select
+                            :value="item.manual_discount_type || 'fixed'"
+                            @change="item.manual_discount_type = $event.target.value"
+                            class="border-2 border-black h-10 pl-2 pr-7 text-gray-900 rounded text-lg"
+                          >
+                            <option value="fixed">Rs</option>
+                            <option value="percent">%</option>
+                          </select>
+                        </div>
+
                         <div class="flex items-center justify-center">
                           <div class="text-right">
                             <p
@@ -260,7 +281,10 @@
                             </p>
 
                             <p class="text-xl font-bold text-gray-900 mt-1">
-                              <span v-if="item.apply_discount">
+                              <span v-if="manualUnitDiscount(item) > 0">
+                                {{ ((baseUnitPrice(item) - manualUnitDiscount(item)) * (Number(item.quantity) || 0)).toFixed(2) }} LKR
+                              </span>
+                              <span v-else-if="item.apply_discount">
                                 {{ ((((isWholesale ? item.whole_price : item.selling_price) || 0) * (1 - (isWholesale ? item.wholesale_discount : item.discount) / 100)) * item.quantity).toFixed(2) }} LKR
                               </span>
                               <span v-else>
@@ -637,7 +661,7 @@
     <PosSuccessModel
       :open="isSuccessModalOpen"
       @update:open="handleModalOpenUpdate"
-      :products="products.map((item, index) => ({
+      :products="billProducts.map((item, index) => ({
         ...item,
         returnReason: selectedOrder?.sale_items?.[index]?.return_reason?.reason || 'No Reason'
       }))"
@@ -1264,7 +1288,7 @@ const submitOrder = async () => {
 
     const payload = {
       customer: customer.value,
-      products: products.value,
+      products: billProducts.value,
       services: services.value,
       employee_id: employee_id.value,
       paymentMethod: selectedPaymentMethod.value,
@@ -1366,7 +1390,7 @@ const updateOrder = async () => {
   try {
     const response = await axios.put(`/pos/update/${selectedOrder.value.order_id}`, {
       customer: customer.value,
-      products: products.value,
+      products: billProducts.value,
       services: services.value,
       employee_id: employee_id.value,
       paymentMethod: selectedPaymentMethod.value,
@@ -1402,8 +1426,40 @@ const subtotal = computed(() => {
   return (productTotal + serviceTotal).toFixed(2);
 });
 
+// Base unit price for the current billing mode (retail / wholesale)
+const baseUnitPrice = (item) =>
+  (isWholesale.value ? parseFloat(item.whole_price) : parseFloat(item.selling_price ?? item.price)) || 0;
+
+// Manual per-item discount (fixed Rs per unit, or %), capped at the unit price
+const manualUnitDiscount = (item) => {
+  const value = parseFloat(item.manual_discount) || 0;
+  if (value <= 0 || appliedCoupon.value) return 0;
+  const base = baseUnitPrice(item);
+  const perUnit = item.manual_discount_type === "percent" ? (base * value) / 100 : value;
+  return Math.min(perUnit, base);
+};
+
+// Products with manual discounts expressed through the discount fields the backend and bill already use
+const billProducts = computed(() =>
+  products.value.map((item) => {
+    const perUnit = manualUnitDiscount(item);
+    if (perUnit <= 0) return item;
+    const base = baseUnitPrice(item);
+    return {
+      ...item,
+      apply_discount: true,
+      selling_price: base,
+      discount: Number(((perUnit / base) * 100).toFixed(2)),
+      discounted_price: Number((base - perUnit).toFixed(2)),
+    };
+  })
+);
+
 const totalDiscount = computed(() => {
   const productDiscount = products.value.reduce((t, item) => {
+    const manual = manualUnitDiscount(item);
+    if (manual > 0) return t + manual * (Number(item.quantity) || 0);
+
     // Check if discount should be applied
     const discountPercent = isWholesale.value ? (item.wholesale_discount || 0) : (item.discount || 0);
 
@@ -1504,7 +1560,10 @@ const submitCoupon = async () => {
 
     if (fetchedCoupon) {
       appliedCoupon.value = fetchedCoupon;
-      products.value.forEach((p) => (p.apply_discount = false));
+      products.value.forEach((p) => {
+        p.apply_discount = false;
+        p.manual_discount = 0;
+      });
     } else {
       isAlertModalOpen.value = true;
       message.value = fetchedError;
